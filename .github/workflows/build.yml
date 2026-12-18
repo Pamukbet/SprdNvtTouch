@@ -11,20 +11,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@v2
+      - name: Check WDK & Install if missing
+        shell: pwsh
+        run: |
+          $wdk = "C:\Program Files (x86)\Windows Kits\10\Include\10.0.22621.0"
+          if (!(Test-Path $wdk)) {
+            Write-Host "WDK 22621 yok, kuruluyor..."
+            choco install windowsdriverkit11 -y --no-progress
+          } else {
+            Write-Host "WDK 22621 hazir"
+          }
+          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" | Select-Object Name
 
       - name: Build ARM64
+        shell: pwsh
         run: |
-          msbuild contrib\nt36xxx.vcxproj /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=10.0.22621.0 /m /v:minimal
+          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
+          Write-Host "MSBuild: $msbuild"
+          & $msbuild contrib\nt36xxx.vcxproj /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=10.0.22621.0 /m /v:normal
 
-      - name: Find output
-        run: |
-          dir ARM64\Release\
-          dir ARM64\Release\nt36xxx\
-
-      - name: Upload artifact
+      - name: Upload output (her durumda)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nt36xxx-arm64-release
-          path: ARM64/Release/
+          name: build-output
+          path: |
+            ARM64/Release/
+            contrib/
