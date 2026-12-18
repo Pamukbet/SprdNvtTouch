@@ -113,7 +113,7 @@ static BOOLEAN WriteFirmware(SPB_CONTEXT* C, const UINT8* FwData, UINTN FwSize) 
     UINT32 List;
     for (List = 0; List < mPartition; List++) {
         if (mBinMap[List].Size == 0) continue;
-        DbgPrintEx(0, 0, "[Nvt] fw: write %a sram=%05x size=%05x\n",
+        DbgPrintEx(0, 0, "%[Nvt] fw: write %s sram=%05x size=%05x\n",
                    mBinMap[List].Name, mBinMap[List].SRAM_addr, mBinMap[List].Size);
         if (!WriteSram(C, FwData, mBinMap[List].SRAM_addr, mBinMap[List].Size, mBinMap[List].BIN_addr)) {
             return FALSE;
