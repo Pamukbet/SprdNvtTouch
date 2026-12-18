@@ -24,6 +24,7 @@
 #include <nt36xxx\ntinternal.h>
 #include <nt36xxx\ntfwupdate.h>
 #include <ntinternal.tmh>
+#include <hw.h>
 
 NTSTATUS
 Ft5xBuildFunctionsTable(
@@ -57,37 +58,29 @@ Ft5xConfigureFunctions(
       IN SPB_CONTEXT* SpbContext
 )
 {
-    FT5X_CONTROLLER_CONTEXT* controller;
-    controller = (FT5X_CONTROLLER_CONTEXT*)ControllerContext;
-    
     LARGE_INTEGER delay = { 0 };
-
-    unsigned char dataBuffer[7] = { 0, 0, 0, 0, 0, 0, 0 };
-    
     delay.QuadPart = RELATIVE(MILLISECONDS(10));
     KeDelayExecutionThread(KernelMode, TRUE, &delay);
 
-    nt36xxx_eng_reset(SpbContext);
+    DbgPrintEx(0, 0, "[Nvt] ConfigureFunctions basliyor
+");
+    HwTouchReset(SpbContext);
 
-    if (nt36xxx_bootloader_reset(SpbContext)) {
-        Trace(
-            TRACE_LEVEL_ERROR,
-            TRACE_INTERRUPT,
-            "Can't reset the nvt IC");
+    if (!HwChipIdOk(SpbContext)) {
+        DbgPrintEx(0, 0, "[Nvt] chip id YANLIS
+");
+        return STATUS_DEVICE_NOT_CONNECTED;
     }
 
-    nt36xxx_set_page(SpbContext, NT36XXX_PAGE_CHIP_INFO);
-
-    SpbReadDataSynchronously(SpbContext, SPI_READ_MASK(NT36XXX_PAGE_CHIP_INFO & NT36XXX_EVT_CHIPID), dataBuffer, sizeof(dataBuffer), FALSE);
-
-    Trace(
-        TRACE_LEVEL_INFORMATION,
-        TRACE_INTERRUPT,
-        "TEST READ: %X %X %X %X %X %X %X",
-        dataBuffer[0], dataBuffer[1], dataBuffer[2], dataBuffer[3], dataBuffer[4], dataBuffer[5], dataBuffer[6]);
-
-    //NVTLoadFirmwareFile(controller->FxDevice, SpbContext);
-
+    DbgPrintEx(0, 0, "[Nvt] firmware download basliyor
+");
+    if (!HwDownloadFirmware(SpbContext)) {
+        DbgPrintEx(0, 0, "[Nvt] firmware download BASARISIZ
+");
+        return STATUS_IO_DEVICE_ERROR;
+    }
+    DbgPrintEx(0, 0, "[Nvt] ConfigureFunctions TAMAM
+");
     return STATUS_SUCCESS;
 }
 
@@ -151,7 +144,7 @@ Return Value:
 
     unsigned short max_x = 1600, max_y = 2560;
 
-    status = SpbReadDataSynchronously(SpbContext, 0, point, sizeof(point), TRUE);
+    status = NvtSpiRead(SpbContext, 0x2FE00, point, sizeof(point));
 
     if (!NT_SUCCESS(status))
     {

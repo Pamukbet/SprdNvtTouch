@@ -36,6 +36,10 @@ typedef struct _SPB_CONTEXT
     WDFMEMORY WriteMemory;
     WDFMEMORY ReadMemory;
     WDFWAITLOCK SpbLock;
+    // === SPI MMIO (UMS512) ===
+    PVOID SpiBase;
+    PVOID ApbEbSet;
+    PVOID GpioBase;
 } SPB_CONTEXT;
 
 NTSTATUS 
@@ -66,3 +70,10 @@ SpbWriteDataSynchronously(
     IN PVOID Data,
     IN ULONG Length
     );
+
+// === SPI MMIO + NVT protokolu (UMS512) ===
+NTSTATUS NvtSpiInit(SPB_CONTEXT* Ctx);
+NTSTATUS NvtSpiSetPage(SPB_CONTEXT* Ctx, UINT32 Addr23);
+NTSTATUS NvtSpiRead(SPB_CONTEXT* Ctx, UINT32 Addr23, UINT8* Buf, UINTN Len);
+NTSTATUS NvtSpiWrite(SPB_CONTEXT* Ctx, UINT32 Addr23, const UINT8* Data, UINTN Len);
+NTSTATUS NvtSpiWriteRaw(SPB_CONTEXT* Ctx, const UINT8* Tx, UINT8* Rx, UINTN Len);

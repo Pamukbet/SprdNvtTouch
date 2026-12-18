@@ -1,0 +1,30 @@
+name: Build ARM64 Driver
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build ARM64
+        run: |
+          msbuild contrib\nt36xxx.vcxproj /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=10.0.22621.0 /m /v:minimal
+
+      - name: Find output
+        run: |
+          dir ARM64\Release\
+          dir ARM64\Release\nt36xxx\
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nt36xxx-arm64-release
+          path: ARM64/Release/
