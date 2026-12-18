@@ -1,545 +1,159 @@
-/*++
-    Copyright (c) Microsoft Corporation. All Rights Reserved.
-    Copyright (c) Bingxing Wang. All Rights Reserved.
-    Copyright (c) LumiaWoA authors. All Rights Reserved.
-
-    Module Name:
-
-        spb.c
-
-    Abstract:
-
-        Contains all I2C-specific functionality
-
-    Environment:
-
-        Kernel mode
-
-    Revision History:
-
---*/
-
 #include <internal.h>
 #include <controller.h>
-#include "spb.h"
+#include <spb.h>
 #include <spb.tmh>
 
-#define I2C_VERBOSE_LOGGING 0
+#define SPI_TXD         0x00
+#define SPI_CLKD        0x04
+#define SPI_CTL0        0x08
+#define SPI_CTL1        0x0C
+#define SPI_CTL5        0x1C
+#define SPI_INT_CLR     0x24
+#define SPI_INT_RAW     0x28
+#define SPI_STS2        0x34
+#define SPI_FIFO_RST    0x48
+#define SPI_CTL7        0x4C
+#define SPI_CTL8        0x54
+#define SPI_CTL9        0x58
 
-NTSTATUS
-SpbDoWriteDataSynchronously(
-    IN SPB_CONTEXT* SpbContext,
-    IN UCHAR Address,
-    IN PVOID Data,
-    IN ULONG Length
-)
-/*++
+#define SPI_SRC_HZ      26000000U
+#define SPI_SPEED_HZ    1000000U
+#define SPI_XFER_MAX    96
 
-  Routine Description:
-
-    This helper routine abstracts creating and sending an I/O
-    request (I2C Write) to the Spb I/O target.
-
-  Arguments:
-
-    SpbContext - Pointer to the current device context
-    Address    - The I2C register address to write to
-    Data       - A buffer to receive the data at at the above address
-    Length     - The amount of data to be read from the above address
-
-  Return Value:
-
-    NTSTATUS Status indicating success or failure
-
---*/
-{
-    PUCHAR buffer;
-    ULONG length;
-    WDFMEMORY memory;
-    WDF_MEMORY_DESCRIPTOR memoryDescriptor;
-    NTSTATUS status;
-
-    //
-    // The address pointer and data buffer must be combined
-    // into one contiguous buffer representing the write transaction.
-    //
-    length = Length + 1;
-    memory = NULL;
-
-    if (length > DEFAULT_SPB_BUFFER_SIZE)
-    {
-        status = WdfMemoryCreate(
-            WDF_NO_OBJECT_ATTRIBUTES,
-            NonPagedPool,
-            TOUCH_POOL_TAG,
-            length,
-            &memory,
-            &buffer);
-
-        if (!NT_SUCCESS(status))
-        {
-            Trace(
-                TRACE_LEVEL_ERROR,
-                TRACE_SPB,
-                "Error allocating memory for Spb write - 0x%08lX",
-                status);
-            goto exit;
-        }
-
-        WDF_MEMORY_DESCRIPTOR_INIT_HANDLE(
-            &memoryDescriptor,
-            memory,
-            NULL);
-    }
-    else
-    {
-        buffer = (PUCHAR)WdfMemoryGetBuffer(SpbContext->WriteMemory, NULL);
-
-        WDF_MEMORY_DESCRIPTOR_INIT_BUFFER(
-            &memoryDescriptor,
-            (PVOID)buffer,
-            length);
-    }
-
-    //
-    // Transaction starts by specifying the address bytes
-    //
-    RtlCopyMemory(buffer, &Address, sizeof(Address));
-
-    //
-    // Address is followed by the data payload
-    //
-    RtlCopyMemory((buffer + sizeof(Address)), Data, length - sizeof(Address));
-
-#if I2C_VERBOSE_LOGGING
-    DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "I2CWRITE: LENGTH=%d", length);
-    for (ULONG j = 0; j < length; j++)
-    {
-        UCHAR byte = *(buffer + j);
-        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, " %02hhX", byte);
-    }
-    DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "\n");
-#endif
-
-    status = WdfIoTargetSendWriteSynchronously(
-        SpbContext->SpbIoTarget,
-        NULL,
-        &memoryDescriptor,
-        NULL,
-        NULL,
-        NULL);
-
-    if (!NT_SUCCESS(status))
-    {
-        Trace(
-            TRACE_LEVEL_ERROR,
-            TRACE_SPB,
-            "Error writing to Spb - 0x%08lX",
-            status);
-        goto exit;
-    }
-
-exit:
-
-    if (NULL != memory)
-    {
-        WdfObjectDelete(memory);
-    }
-
-    return status;
+static inline UINT32 SpiR(SPB_CONTEXT* C, UINT32 off) {
+    return READ_REGISTER_ULONG((PULONG)((PUCHAR)C->SpiBase + off));
+}
+static inline void SpiW(SPB_CONTEXT* C, UINT32 off, UINT32 v) {
+    WRITE_REGISTER_ULONG((PULONG)((PUCHAR)C->SpiBase + off), v);
+}
+static inline UINT8 SpiR8(SPB_CONTEXT* C, UINT32 off) {
+    return READ_REGISTER_UCHAR((PUCHAR)((PUCHAR)C->SpiBase + off));
+}
+static inline void SpiW8(SPB_CONTEXT* C, UINT32 off, UINT8 v) {
+    WRITE_REGISTER_UCHAR((PUCHAR)((PUCHAR)C->SpiBase + off), v);
 }
 
-NTSTATUS
-SpbWriteDataSynchronously(
-    IN SPB_CONTEXT* SpbContext,
-    IN UCHAR Address,
-    IN PVOID Data,
-    IN ULONG Length
-)
-/*++
-
-  Routine Description:
-
-    This routine abstracts creating and sending an I/O
-    request (I2C Write) to the Spb I/O target and utilizes
-    a helper routine to do work inside of locked code.
-
-  Arguments:
-
-    SpbContext - Pointer to the current device context
-    Address    - The I2C register address to write to
-    Data       - A buffer to receive the data at at the above address
-    Length     - The amount of data to be read from the above address
-
-  Return Value:
-
-    NTSTATUS Status indicating success or failure
-
---*/
-{
-    NTSTATUS status;
-
-    WdfWaitLockAcquire(SpbContext->SpbLock, NULL);
-
-    status = SpbDoWriteDataSynchronously(
-        SpbContext,
-        Address,
-        Data,
-        Length);
-
-    WdfWaitLockRelease(SpbContext->SpbLock);
-
-    return status;
+NTSTATUS NvtSpiInit(SPB_CONTEXT* C) {
+    UINT32 v, div;
+    WRITE_REGISTER_ULONG((PULONG)C->ApbEbSet, READ_REGISTER_ULONG((PULONG)C->ApbEbSet) | BIT7);
+    KeStallExecutionProcessor(100);
+    
+    SpiW(C, SPI_FIFO_RST, 1); SpiW(C, SPI_FIFO_RST, 0);
+    v = SpiR(C, SPI_CTL0);
+    v &= ~(BIT13 | BIT1 | BIT0);
+    v |= BIT1;
+    v &= ~(0x1FU << 2); v |= (8U << 2);
+    v |= (0xFU << 8);
+    SpiW(C, SPI_CTL0, v);
+    SpiW(C, SPI_CTL5, 1);
+    v = SpiR(C, SPI_CTL7);
+    v &= ~((7U << 3) | BIT15);
+    SpiW(C, SPI_CTL7, v);
+    div = ((SPI_SRC_HZ + 2U * SPI_SPEED_HZ - 1U) / (2U * SPI_SPEED_HZ)) - 1U;
+    SpiW(C, SPI_CLKD, div);
+    return STATUS_SUCCESS;
 }
 
-NTSTATUS
-SpbReadDataSynchronously(
-    IN SPB_CONTEXT* SpbContext,
-    IN UCHAR Address,
-    _In_reads_bytes_(Length) PVOID Data,
-    IN ULONG Length,
-    IN BOOLEAN hack
-)
-/*++
-
-  Routine Description:
-
-    This helper routine abstracts creating and sending an I/O
-    request (I2C Read) to the Spb I/O target.
-
-  Arguments:
-
-    SpbContext - Pointer to the current device context
-    Address    - The I2C register address to read from
-    Data       - A buffer to receive the data at at the above address
-    Length     - The amount of data to be read from the above address
-
-  Return Value:
-
-    NTSTATUS Status indicating success or failure
-
---*/
-{
-    PUCHAR buffer;
-    WDFMEMORY memory;
-    WDF_MEMORY_DESCRIPTOR memoryDescriptor;
-    NTSTATUS status;
-    ULONG_PTR bytesRead;
-
-    WdfWaitLockAcquire(SpbContext->SpbLock, NULL);
-
-    memory = NULL;
-    status = STATUS_INVALID_PARAMETER;
-    bytesRead = 0;
-
-    //
-    // Read transactions start by writing an address pointer
-    //
-    if (Address != 0) {
-        status = SpbDoWriteDataSynchronously(
-            SpbContext,
-            Address,
-            NULL,
-            0);
-
-        if (!NT_SUCCESS(status))
-        {
-            Trace(
-                TRACE_LEVEL_ERROR,
-                TRACE_SPB,
-                "Error setting address pointer for Spb read - 0x%08lX",
-                status);
-            goto exit;
-        }
+static BOOLEAN SpiWait(SPB_CONTEXT* C, UINT32 Reg, UINT32 Mask, BOOLEAN WantSet) {
+    for (UINTN t = 0; t < 20000; t++) {
+        if (((SpiR(C, Reg) & Mask) != 0) == WantSet) return TRUE;
+        KeStallExecutionProcessor(1);
     }
-
-    if (hack)
-        Length = Length + 2;
-
-    if (Length > DEFAULT_SPB_BUFFER_SIZE)
-    {
-        status = WdfMemoryCreate(
-            WDF_NO_OBJECT_ATTRIBUTES,
-            NonPagedPool,
-            TOUCH_POOL_TAG,
-            Length,
-            &memory,
-            &buffer);
-
-        if (!NT_SUCCESS(status))
-        {
-            Trace(
-                TRACE_LEVEL_ERROR,
-                TRACE_SPB,
-                "Error allocating memory for Spb read - 0x%08lX",
-                status);
-            goto exit;
-        }
-
-        WDF_MEMORY_DESCRIPTOR_INIT_HANDLE(
-            &memoryDescriptor,
-            memory,
-            NULL);
-    }
-    else
-    {
-        buffer = (PUCHAR)WdfMemoryGetBuffer(SpbContext->ReadMemory, NULL);
-
-        WDF_MEMORY_DESCRIPTOR_INIT_BUFFER(
-            &memoryDescriptor,
-            (PVOID)buffer,
-            Length);
-    }
-
-
-    status = WdfIoTargetSendReadSynchronously(
-        SpbContext->SpbIoTarget,
-        NULL,
-        &memoryDescriptor,
-        NULL,
-        NULL,
-        &bytesRead);
-
-    if (!NT_SUCCESS(status) ||
-        bytesRead != Length)
-    {
-        Trace(
-            TRACE_LEVEL_ERROR,
-            TRACE_SPB,
-            "Error reading from Spb - 0x%08lX",
-            status);
-        goto exit;
-    }
-
-#if I2C_VERBOSE_LOGGING
-    DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "I2CREAD: LENGTH=%d", Length);
-    for (ULONG j = 0; j < Length; j++)
-    {
-        UCHAR byte = *(buffer + j);
-        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, " %02hhX", byte);
-    }
-    DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "\n");
-#endif
-
-    //
-    // Copy back to the caller's buffer
-    //
-    if (hack)
-        RtlCopyMemory(Data, buffer + 2, Length - 2);
-    else
-        RtlCopyMemory(Data, buffer, Length);
-
-exit:
-    if (NULL != memory)
-    {
-        WdfObjectDelete(memory);
-    }
-
-    WdfWaitLockRelease(SpbContext->SpbLock);
-
-    return status;
+    return FALSE;
 }
 
-VOID
-SpbTargetDeinitialize(
-    IN WDFDEVICE FxDevice,
-    IN SPB_CONTEXT* SpbContext
-)
-/*++
+NTSTATUS NvtSpiWriteRaw(SPB_CONTEXT* C, const UINT8* Tx, UINT8* Rx, UINTN Len) {
+    UINT32 v;
+    UINTN done, n;
+    if (Len == 0 || Len > SPI_XFER_MAX) return STATUS_INVALID_PARAMETER;
+    
+    SpiW(C, SPI_FIFO_RST, 1); SpiW(C, SPI_FIFO_RST, 0);
+    v = SpiR(C, SPI_CTL1); v |= (BIT12 | BIT13); SpiW(C, SPI_CTL1, v);
+    v = SpiR(C, SPI_CTL0); v &= ~BIT8; SpiW(C, SPI_CTL0, v);
+    
+    for (done = 0; done < Len; done += n) {
+        n = Len - done;
+        if (n > 32) n = 32;
+        v = SpiR(C, SPI_CTL8); v &= ~0xFU; SpiW(C, SPI_CTL8, v);
+        SpiW(C, SPI_CTL9, (UINT32)n);
+        for (UINTN i = 0; i < n; i++) SpiW8(C, SPI_TXD, Tx[done + i]);
+        if (!SpiWait(C, SPI_INT_RAW, BIT8, TRUE) || !SpiWait(C, SPI_STS2, BIT8, FALSE)) {
+            v = SpiR(C, SPI_CTL0); v |= (0xFU << 8); SpiW(C, SPI_CTL0, v);
+            return STATUS_IO_DEVICE_ERROR;
+        }
+        SpiW(C, SPI_INT_CLR, BIT8);
+        for (UINTN i = 0; i < n; i++) Rx[done + i] = SpiR8(C, SPI_TXD);
+    }
+    v = SpiR(C, SPI_CTL0); v |= (0xFU << 8); SpiW(C, SPI_CTL0, v);
+    v = SpiR(C, SPI_CTL1); v &= ~(BIT12 | BIT13); SpiW(C, SPI_CTL1, v);
+    return STATUS_SUCCESS;
+}
 
-  Routine Description:
+NTSTATUS NvtSpiSetPage(SPB_CONTEXT* C, UINT32 Addr23) {
+    UINT8 tx[3] = { 0xFF, (UINT8)((Addr23 >> 15) & 0xFF), (UINT8)((Addr23 >> 7) & 0xFF) };
+    UINT8 rx[3];
+    return NvtSpiWriteRaw(C, tx, rx, 3);
+}
 
-    This helper routine is used to free any members added to the SPB_CONTEXT,
-    note the SPB I/O target is parented to the device and will be
-    closed and free'd when the device is removed.
+NTSTATUS NvtSpiRead(SPB_CONTEXT* C, UINT32 Addr23, UINT8* Buf, UINTN Len) {
+    UINT8 tx[SPI_XFER_MAX] = {0}, rx[SPI_XFER_MAX];
+    if (Len == 0 || Len + 1 > SPI_XFER_MAX) return STATUS_INVALID_PARAMETER;
+    NTSTATUS st = NvtSpiSetPage(C, Addr23);
+    if (!NT_SUCCESS(st)) return st;
+    tx[0] = (UINT8)(Addr23 & 0x7F);
+    st = NvtSpiWriteRaw(C, tx, rx, Len + 1);
+    if (!NT_SUCCESS(st)) return st;
+    RtlCopyMemory(Buf, rx + 1, Len);
+    return STATUS_SUCCESS;
+}
 
-  Arguments:
+NTSTATUS NvtSpiWrite(SPB_CONTEXT* C, UINT32 Addr23, const UINT8* Data, UINTN Len) {
+    UINT8 tx[SPI_XFER_MAX], rx[SPI_XFER_MAX];
+    if (Len == 0 || Len + 1 > SPI_XFER_MAX) return STATUS_INVALID_PARAMETER;
+    NTSTATUS st = NvtSpiSetPage(C, Addr23);
+    if (!NT_SUCCESS(st)) return st;
+    tx[0] = (UINT8)((Addr23 & 0x7F) | 0x80);
+    RtlCopyMemory(tx + 1, Data, Len);
+    return NvtSpiWriteRaw(C, tx, rx, Len + 1);
+}
 
-    FxDevice   - Handle to the framework device object
-    SpbContext - Pointer to the current device context
+// ==== Uyumluluk: map220v'nin cagirdigi fonksiyonlar ====
+NTSTATUS SpbTargetInitialize(WDFDEVICE FxDevice, SPB_CONTEXT* C) {
+    WDF_OBJECT_ATTRIBUTES oa;
+    C->SpiBase  = MmMapIoSpace((PHYSICAL_ADDRESS){ .QuadPart = 0x70A00000 }, 0x1000, MmNonCached);
+    C->ApbEbSet = MmMapIoSpace((PHYSICAL_ADDRESS){ .QuadPart = 0x71001000 }, 0x1000, MmNonCached);
+    C->GpioBase = MmMapIoSpace((PHYSICAL_ADDRESS){ .QuadPart = 0x32070000 }, 0x1000, MmNonCached);
+    if (!C->SpiBase || !C->ApbEbSet || !C->GpioBase) return STATUS_INSUFFICIENT_RESOURCES;
+    WDF_OBJECT_ATTRIBUTES_INIT(&oa);
+    oa.ParentObject = FxDevice;
+    NTSTATUS st = WdfWaitLockCreate(&oa, &C->SpbLock);
+    if (!NT_SUCCESS(st)) return st;
+    return NvtSpiInit(C);
+}
 
-  Return Value:
-
-    NTSTATUS Status indicating success or failure
-
---*/
-{
+VOID SpbTargetDeinitialize(WDFDEVICE FxDevice, SPB_CONTEXT* C) {
     UNREFERENCED_PARAMETER(FxDevice);
-    UNREFERENCED_PARAMETER(SpbContext);
-
-    //
-    // Free any SPB_CONTEXT allocations here
-    //
-    if (SpbContext->SpbLock != NULL)
-    {
-        WdfObjectDelete(SpbContext->SpbLock);
-    }
-
-    if (SpbContext->ReadMemory != NULL)
-    {
-        WdfObjectDelete(SpbContext->ReadMemory);
-    }
-
-    if (SpbContext->WriteMemory != NULL)
-    {
-        WdfObjectDelete(SpbContext->WriteMemory);
-    }
+    if (C->SpiBase)  MmUnmapIoSpace(C->SpiBase, 0x1000);
+    if (C->ApbEbSet) MmUnmapIoSpace(C->ApbEbSet, 0x1000);
+    if (C->GpioBase) MmUnmapIoSpace(C->GpioBase, 0x1000);
+    if (C->SpbLock)  WdfObjectDelete(C->SpbLock);
 }
 
-NTSTATUS
-SpbTargetInitialize(
-    IN WDFDEVICE FxDevice,
-    IN SPB_CONTEXT* SpbContext
-)
-/*++
+NTSTATUS SpbWriteDataSynchronously(SPB_CONTEXT* C, UCHAR Address, PVOID Data, ULONG Length) {
+    UINT8 tx[SPI_XFER_MAX], rx[SPI_XFER_MAX];
+    if (Length + 1 > SPI_XFER_MAX) return STATUS_INVALID_PARAMETER;
+    tx[0] = Address | 0x80;
+    if (Length) RtlCopyMemory(tx + 1, Data, Length);
+    return NvtSpiWriteRaw(C, tx, rx, Length + 1);
+}
 
-  Routine Description:
-
-    This helper routine opens the Spb I/O target and
-    initializes a request object used for the lifetime
-    of communication between this driver and Spb.
-
-  Arguments:
-
-    FxDevice   - Handle to the framework device object
-    SpbContext - Pointer to the current device context
-
-  Return Value:
-
-    NTSTATUS Status indicating success or failure
-
---*/
-{
-    WDF_OBJECT_ATTRIBUTES objectAttributes;
-    WDF_IO_TARGET_OPEN_PARAMS openParams;
-    UNICODE_STRING spbDeviceName;
-    WCHAR spbDeviceNameBuffer[RESOURCE_HUB_PATH_SIZE];
-    NTSTATUS status;
-
-    WDF_OBJECT_ATTRIBUTES_INIT(&objectAttributes);
-    objectAttributes.ParentObject = FxDevice;
-
-    status = WdfIoTargetCreate(
-        FxDevice,
-        &objectAttributes,
-        &SpbContext->SpbIoTarget);
-
-    if (!NT_SUCCESS(status))
-    {
-        Trace(
-            TRACE_LEVEL_ERROR,
-            TRACE_SPB,
-            "Error creating IoTarget object - 0x%08lX",
-            status);
-
-        WdfObjectDelete(SpbContext->SpbIoTarget);
-        goto exit;
-    }
-
-    RtlInitEmptyUnicodeString(
-        &spbDeviceName,
-        spbDeviceNameBuffer,
-        sizeof(spbDeviceNameBuffer));
-
-    status = RESOURCE_HUB_CREATE_PATH_FROM_ID(
-        &spbDeviceName,
-        SpbContext->I2cResHubId.LowPart,
-        SpbContext->I2cResHubId.HighPart);
-
-    if (!NT_SUCCESS(status))
-    {
-        Trace(
-            TRACE_LEVEL_ERROR,
-            TRACE_SPB,
-            "Error creating Spb resource hub path string - 0x%08lX",
-            status);
-        goto exit;
-    }
-
-    WDF_IO_TARGET_OPEN_PARAMS_INIT_OPEN_BY_NAME(
-        &openParams,
-        &spbDeviceName,
-        (GENERIC_READ | GENERIC_WRITE));
-
-    openParams.ShareAccess = 0;
-    openParams.CreateDisposition = FILE_OPEN;
-    openParams.FileAttributes = FILE_ATTRIBUTE_NORMAL;
-
-    status = WdfIoTargetOpen(SpbContext->SpbIoTarget, &openParams);
-
-    if (!NT_SUCCESS(status))
-    {
-        Trace(
-            TRACE_LEVEL_ERROR,
-            TRACE_SPB,
-            "Error opening Spb target for communication - 0x%08lX",
-            status);
-        goto exit;
-    }
-
-    //
-    // Allocate some fixed-size buffers from NonPagedPool for typical
-    // Spb transaction sizes to avoid pool fragmentation in most cases
-    //
-    status = WdfMemoryCreate(
-        WDF_NO_OBJECT_ATTRIBUTES,
-        NonPagedPool,
-        TOUCH_POOL_TAG,
-        DEFAULT_SPB_BUFFER_SIZE,
-        &SpbContext->WriteMemory,
-        NULL);
-
-    if (!NT_SUCCESS(status))
-    {
-        Trace(
-            TRACE_LEVEL_ERROR,
-            TRACE_SPB,
-            "Error allocating default memory for Spb write - 0x%08lX",
-            status);
-        goto exit;
-    }
-
-    status = WdfMemoryCreate(
-        WDF_NO_OBJECT_ATTRIBUTES,
-        NonPagedPool,
-        TOUCH_POOL_TAG,
-        DEFAULT_SPB_BUFFER_SIZE,
-        &SpbContext->ReadMemory,
-        NULL);
-
-    if (!NT_SUCCESS(status))
-    {
-        Trace(
-            TRACE_LEVEL_ERROR,
-            TRACE_SPB,
-            "Error allocating default memory for Spb read - 0x%08lX",
-            status);
-        goto exit;
-    }
-
-    //
-    // Allocate a waitlock to guard access to the default buffers
-    //
-    status = WdfWaitLockCreate(
-        WDF_NO_OBJECT_ATTRIBUTES,
-        &SpbContext->SpbLock);
-
-    if (!NT_SUCCESS(status))
-    {
-        Trace(
-            TRACE_LEVEL_ERROR,
-            TRACE_SPB,
-            "Error creating Spb Waitlock - 0x%08lX",
-            status);
-        goto exit;
-    }
-
-exit:
-
-    if (!NT_SUCCESS(status))
-    {
-        SpbTargetDeinitialize(FxDevice, SpbContext);
-    }
-
-    return status;
+NTSTATUS SpbReadDataSynchronously(SPB_CONTEXT* C, UCHAR Address, PVOID Data, ULONG Length, BOOLEAN hack) {
+    UINT8 tx[SPI_XFER_MAX], rx[SPI_XFER_MAX];
+    if (Length + 1 > SPI_XFER_MAX) return STATUS_INVALID_PARAMETER;
+    tx[0] = Address & 0x7F;
+    RtlZeroMemory(tx + 1, Length);
+    if (!NT_SUCCESS(NvtSpiWriteRaw(C, tx, rx, Length + 1))) return STATUS_IO_DEVICE_ERROR;
+    RtlCopyMemory(Data, rx + 1, Length);
+    UNREFERENCED_PARAMETER(hack);
+    return STATUS_SUCCESS;
 }
