@@ -34,7 +34,7 @@
 #define NVT_FW_MAX_PARTITIONS          32U
 
 typedef struct {
-  CHAR8     Name[12];
+  CHAR     Name[12];
   UINT32    BIN_addr;
   UINT32    SRAM_addr;
   UINT32    Size;
