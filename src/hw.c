@@ -65,6 +65,10 @@ static BOOLEAN BinHeaderParser(SPB_CONTEXT* C, const UINT8* FwData, UINTN FwSize
     mBinMap[1].Crc       = ByteToWord(&FwData[0x1C]);
     RtlCopyMemory(mBinMap[1].Name, "DLM\0\0\0\0\0\0\0\0", 12);
     mPartition = 2;
+    if ((UINT64)mBinMap[0].BIN_addr + mBinMap[0].Size + 1 > FwSize || (UINT64)mBinMap[1].BIN_addr + mBinMap[1].Size + 1 > FwSize) {
+        DbgPrintEx(0, 0, "[Nvt] fw: ILM/DLM firmware disinda\n");
+        return FALSE;
+    }
     
     Pos = 0x30;
     while (Pos + 0x10 <= End && mPartition < NVT_FW_MAX_PARTITIONS) {
@@ -95,13 +99,7 @@ static BOOLEAN WriteSram(SPB_CONTEXT* C, const UINT8* FwData, UINT32 SramAddr, U
         Len = (UINT16)((Total - Off) < 64U ? (Total - Off) : 64U);
         if (!NT_SUCCESS(NvtSpiSetPage(C, SramAddr + Off))) return FALSE;
         Tx[0] = (UINT8)(((SramAddr + Off) & 0x7F) | 0x80);
-        if ((Off + Len) <= Size) {
-            RtlCopyMemory(Tx + 1, FwData + BinAddr + Off, Len);
-        } else {
-            UINT32 DataLen = Size - Off;
-            if (DataLen > 0) RtlCopyMemory(Tx + 1, FwData + BinAddr + Off, DataLen);
-            Tx[1 + DataLen] = 0;
-        }
+        RtlCopyMemory(Tx + 1, FwData + BinAddr + Off, Len);  /* bolum Size+1 gercek bayt icerir */
         if (Len + 1 > 96) return FALSE;
         if (!NT_SUCCESS(NvtSpiWriteRaw(C, Tx, Rx, Len + 1))) return FALSE;
         Off += Len;
@@ -113,7 +111,7 @@ static BOOLEAN WriteFirmware(SPB_CONTEXT* C, const UINT8* FwData, UINTN FwSize) 
     UINT32 List;
     for (List = 0; List < mPartition; List++) {
         if (mBinMap[List].Size == 0) continue;
-        DbgPrintEx(0, 0, "%[Nvt] fw: write %s sram=%05x size=%05x\n",
+        DbgPrintEx(0, 0, "[Nvt] fw: write %s sram=%05x size=%05x\n",
                    mBinMap[List].Name, mBinMap[List].SRAM_addr, mBinMap[List].Size);
         if (!WriteSram(C, FwData, mBinMap[List].SRAM_addr, mBinMap[List].Size, mBinMap[List].BIN_addr)) {
             return FALSE;
@@ -214,4 +212,8 @@ BOOLEAN HwDownloadFirmware(SPB_CONTEXT* C) {
     }
     DbgPrintEx(0, 0, "[Nvt] fw: OK\n");
     return TRUE;
+}
+
+BOOLEAN HwCheckResetState(SPB_CONTEXT* C, UINT8 CheckState) {
+    return CheckResetState(C, CheckState);
 }

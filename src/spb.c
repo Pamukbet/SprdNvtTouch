@@ -35,7 +35,7 @@ static inline void SpiW8(SPB_CONTEXT* C, UINT32 off, UINT8 v) {
 
 NTSTATUS NvtSpiInit(SPB_CONTEXT* C) {
     UINT32 v, div;
-    WRITE_REGISTER_ULONG((PULONG)C->ApbEbSet, READ_REGISTER_ULONG((PULONG)C->ApbEbSet) | BIT7);
+    WRITE_REGISTER_ULONG((PULONG)C->ApbEbSet, BIT7);  /* SET alias: sadece BIT7 yaz */
     KeStallExecutionProcessor(100);
     
     SpiW(C, SPI_FIFO_RST, 1); SpiW(C, SPI_FIFO_RST, 0);

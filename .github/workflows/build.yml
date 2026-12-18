@@ -11,41 +11,89 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check & Install WDK
+      - name: Toolchain tani
         shell: pwsh
         run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          Write-Host "VS: $vs"
+          $ts = Get-ChildItem "$vs\MSBuild\Microsoft\VC\v170\Platforms\ARM64\PlatformToolsets" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+          Write-Host "ARM64 toolsets: $ts"
+          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+          $kmok = Test-Path "C:\Program Files (x86)\Windows Kits\10\Include\10.0.22621.0\km\ntddk.h"
+          Write-Host "km headers 22621: $kmok"
+          $inc = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ", "
+          Write-Host "::notice title=Toolchain::VS=$vs | ARM64 toolsets=$ts | SDK Include=$inc | km22621=$kmok"
+
+      - name: WDK kur (gerekirse)
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $tsPath = "$vs\MSBuild\Microsoft\VC\v170\Platforms\ARM64\PlatformToolsets\WindowsKernelModeDriver10.0"
           $km = "C:\Program Files (x86)\Windows Kits\10\Include\10.0.22621.0\km\ntddk.h"
           if (!(Test-Path $km)) {
-            Write-Host "WDK 22621 (km) yok, kuruluyor..."
+            Write-Host "WDK km basliklari yok, kuruluyor..."
             choco install windowsdriverkit11 -y --no-progress
-          } else {
-            Write-Host "WDK 22621 km hazir"
           }
-          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue | Select-Object Name
+          if (!(Test-Path $tsPath)) {
+            $vsix = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Vsix\VS2022" -Recurse -Filter WDK.vsix -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($vsix) {
+              Write-Host "WDK VSIX kuruluyor: $($vsix.FullName)"
+              Start-Process -FilePath "$vs\Common7\IDE\VSIXInstaller.exe" -ArgumentList "/q /a `"$($vsix.FullName)`"" -Wait
+            } else {
+              Write-Host "WDK.vsix bulunamadi"
+            }
+          }
+          $has = Test-Path $tsPath
+          Write-Host "WindowsKernelModeDriver10.0 toolset var mi: $has"
+          Write-Host "::notice title=WDK toolset::WindowsKernelModeDriver10.0 ARM64 = $has"
 
       - name: Build ARM64
+        id: build
+        continue-on-error: true
         shell: pwsh
         run: |
-          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
+          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
           if (!$msbuild) { $msbuild = "msbuild" }
-          Write-Host "MSBuild: $msbuild"
-          & $msbuild contrib\nt36xxx.vcxproj /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=10.0.22621.0 /m /v:normal 2>&1 | Tee-Object -FilePath build.log
-          $code = $LASTEXITCODE
-          Write-Host "EXIT_CODE=$code"
-          # Hatalari Summary'e yaz (mobilde direkt gorunur)
-          $errs = Select-String -Path build.log -Pattern "error |fatal error|MSB[0-9]+" -CaseSensitive:$false | Select-Object -Last 60
-          if ($errs) {
-            "## Build Errors (`n```text`n" + ($errs.Line -join "`n") + "`n```" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          } else {
-            "## Son 40 satir`n```text`n" + ((Get-Content build.log -Tail 40) -join "`n") + "`n```" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          }
-          if ($code -ne 0) { exit $code }
+          & $msbuild contrib\nt36xxx.vcxproj /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=10.0.22621.0 /m /v:normal "/flp1:logfile=errors.log;errorsonly;verbosity=quiet" "/flp2:logfile=build.log;verbosity=normal" | Out-Null
+          Write-Host "EXIT_CODE=$LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload logs & output
+      - name: Ozet (hata her zaman burada)
+        if: always()
+        shell: pwsh
+        run: |
+          $fence = '```'
+          $lines = @("## Build sonucu: ${{ steps.build.outcome }}", "")
+          if (Test-Path errors.log) {
+            $e = Get-Content errors.log | Select-Object -Unique | Select-Object -First 60
+            if ($e) { $lines += "### Hatalar"; $lines += ($fence + "text"); $lines += $e; $lines += $fence }
+          }
+          if (Test-Path build.log) {
+            $lines += "### build.log son 40 satir"; $lines += ($fence + "text"); $lines += (Get-Content build.log -Tail 40); $lines += $fence
+          }
+          $o = Get-ChildItem build -Recurse -Include *.sys,*.inf,*.cat -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          $lines += "### Uretilen dosyalar"; $lines += ($fence + "text"); $lines += $(if ($o) { $o } else { "(yok)" }); $lines += $fence
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if (Test-Path errors.log) {
+            $e2 = (Get-Content errors.log | Select-Object -Unique | Select-Object -First 40) -join "`n"
+            if ($e2) {
+              $enc = $e2.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+              Write-Host "::error title=MSBuild errors::$enc"
+            }
+          }
+
+      - name: Loglari ve ciktiyi yukle
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-output
+          if-no-files-found: warn
           path: |
             build.log
-            ARM64/Release/
+            errors.log
+            build/ARM64/Release/**
+
+      - name: Derleme basarisizsa isi kirmizi yap
+        if: steps.build.outcome == 'failure'
+        shell: pwsh
+        run: exit 1

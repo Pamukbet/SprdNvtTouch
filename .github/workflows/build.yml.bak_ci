@@ -1,0 +1,51 @@
+name: Build ARM64 Driver
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check & Install WDK
+        shell: pwsh
+        run: |
+          $km = "C:\Program Files (x86)\Windows Kits\10\Include\10.0.22621.0\km\ntddk.h"
+          if (!(Test-Path $km)) {
+            Write-Host "WDK 22621 (km) yok, kuruluyor..."
+            choco install windowsdriverkit11 -y --no-progress
+          } else {
+            Write-Host "WDK 22621 km hazir"
+          }
+          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue | Select-Object Name
+
+      - name: Build ARM64
+        shell: pwsh
+        run: |
+          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
+          if (!$msbuild) { $msbuild = "msbuild" }
+          Write-Host "MSBuild: $msbuild"
+          & $msbuild contrib\nt36xxx.vcxproj /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=10.0.22621.0 /m /v:normal 2>&1 | Tee-Object -FilePath build.log
+          $code = $LASTEXITCODE
+          Write-Host "EXIT_CODE=$code"
+          # Hatalari Summary'e yaz (mobilde direkt gorunur)
+          $errs = Select-String -Path build.log -Pattern "error |fatal error|MSB[0-9]+" -CaseSensitive:$false | Select-Object -Last 60
+          if ($errs) {
+            "## Build Errors (`n```text`n" + ($errs.Line -join "`n") + "`n```" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          } else {
+            "## Son 40 satir`n```text`n" + ((Get-Content build.log -Tail 40) -join "`n") + "`n```" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+          if ($code -ne 0) { exit $code }
+
+      - name: Upload logs & output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            build.log
+            ARM64/Release/

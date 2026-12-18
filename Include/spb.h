@@ -23,6 +23,29 @@
 #include <wdm.h>
 #include <wdf.h>
 
+#ifndef NVT_PORT_TYPES_DEFINED
+#define NVT_PORT_TYPES_DEFINED
+typedef ULONG_PTR UINTN;
+#ifndef BIT0
+#define BIT0  0x00000001U
+#define BIT1  0x00000002U
+#define BIT2  0x00000004U
+#define BIT3  0x00000008U
+#define BIT4  0x00000010U
+#define BIT5  0x00000020U
+#define BIT6  0x00000040U
+#define BIT7  0x00000080U
+#define BIT8  0x00000100U
+#define BIT9  0x00000200U
+#define BIT10 0x00000400U
+#define BIT11 0x00000800U
+#define BIT12 0x00001000U
+#define BIT13 0x00002000U
+#define BIT14 0x00004000U
+#define BIT15 0x00008000U
+#endif
+#endif
+
 #define DEFAULT_SPB_BUFFER_SIZE 64
 
 //
