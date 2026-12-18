@@ -24,28 +24,21 @@ jobs:
           $inc = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ", "
           Write-Host "::notice title=Toolchain::VS=$vs | ARM64 toolsets=$ts | SDK Include=$inc | km22621=$kmok"
 
-      - name: WDK kur (gerekirse)
+      - name: WDK surumunu sec
         shell: pwsh
         run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          $tsPath = "$vs\MSBuild\Microsoft\VC\v170\Platforms\ARM64\PlatformToolsets\WindowsKernelModeDriver10.0"
-          $km = "C:\Program Files (x86)\Windows Kits\10\Include\10.0.22621.0\km\ntddk.h"
-          if (!(Test-Path $km)) {
-            Write-Host "WDK km basliklari yok, kuruluyor..."
-            choco install windowsdriverkit11 -y --no-progress
+          $base = "C:\Program Files (x86)\Windows Kits\10\Include"
+          $have = Get-ChildItem $base -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName "km\wdm.h") } | Select-Object -ExpandProperty Name
+          Write-Host "km\wdm.h olan surumler: $have"
+          $pick = $null
+          foreach ($v in @("10.0.22621.0", "10.0.26100.0", "10.0.19041.0")) { if ($have -contains $v) { $pick = $v; break } }
+          if (-not $pick -and $have) { $pick = ($have | Select-Object -Last 1) }
+          if (-not $pick) {
+            Write-Host "::error title=WDK::Hicbir SDK klasorunde km\wdm.h yok. Mevcut: $have"
+            exit 1
           }
-          if (!(Test-Path $tsPath)) {
-            $vsix = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Vsix\VS2022" -Recurse -Filter WDK.vsix -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($vsix) {
-              Write-Host "WDK VSIX kuruluyor: $($vsix.FullName)"
-              Start-Process -FilePath "$vs\Common7\IDE\VSIXInstaller.exe" -ArgumentList "/q /a `"$($vsix.FullName)`"" -Wait
-            } else {
-              Write-Host "WDK.vsix bulunamadi"
-            }
-          }
-          $has = Test-Path $tsPath
-          Write-Host "WindowsKernelModeDriver10.0 toolset var mi: $has"
-          Write-Host "::notice title=WDK toolset::WindowsKernelModeDriver10.0 ARM64 = $has"
+          Write-Host "::notice title=WDK secimi::km headers olan surumler=$have | secilen=$pick"
+          "WDK_VER=$pick" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Build ARM64
         id: build
@@ -54,7 +47,7 @@ jobs:
         run: |
           $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
           if (!$msbuild) { $msbuild = "msbuild" }
-          & $msbuild contrib\nt36xxx.vcxproj /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=10.0.22621.0 /m /v:normal "/flp1:logfile=errors.log;errorsonly;verbosity=quiet" "/flp2:logfile=build.log;verbosity=normal" | Out-Null
+          & $msbuild contrib\nt36xxx.vcxproj /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=$env:WDK_VER /p:KMDF_VERSION_MINOR=31 /m /v:normal "/flp1:logfile=errors.log;errorsonly;verbosity=quiet" "/flp2:logfile=build.log;verbosity=normal" | Out-Null
           Write-Host "EXIT_CODE=$LASTEXITCODE"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
