@@ -27,7 +27,7 @@ VOID HwGpioOut(SPB_CONTEXT* C, UINT32 Line, BOOLEAN Value) {
     GpioBit(C, Line, GPIO_DATA, Value);
 }
 
-static VOID DbgSet(LPCWSTR name, ULONG val){ UNREFERENCED_PARAMETER(name); UNREFERENCED_PARAMETER(val); }
+static VOID DbgSet(LPCWSTR name, ULONG val){ /*T2REG*/ RtlWriteRegistryValue(RTL_REGISTRY_SERVICES, L"nt36xxx", name, REG_DWORD, &val, sizeof(val)); }
 
 VOID HwTouchReset(SPB_CONTEXT* C) {
     HwGpioOut(C, NVT_RST_GPIO_LINE, TRUE);   KeStallExecutionProcessor(10000);

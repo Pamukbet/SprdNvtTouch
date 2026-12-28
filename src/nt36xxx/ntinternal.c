@@ -57,7 +57,9 @@ static VOID DbgSet2(LPCWSTR name, ULONG val){ UNREFERENCED_PARAMETER(name); UNRE
 NTSTATUS
 Ft5xConfigureFunctions(IN FT5X_CONTROLLER_CONTEXT* C, IN SPB_CONTEXT* S) {
     UNREFERENCED_PARAMETER(C);
+    HwTouchReset(S); /*T2FW*/
     BOOLEAN ok = HwChipIdOk(S);
+    if (ok) { (VOID)HwDownloadFirmware(S); }
     DbgSet2(L"DbgConfigure", ok ? 200 : 111);
     return STATUS_SUCCESS;
 }

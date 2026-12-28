@@ -560,7 +560,7 @@ OnPrepareHardware(
     if (devContext->InterruptObject == NULL)
     {
         Trace(TRACE_LEVEL_INFORMATION, TRACE_INIT, "No interrupt - starting polling");
-        /* PollingStart(FxDevice, devContext); guvenli mod */
+        PollingStart(FxDevice, devContext); /*T2POLL*/
     }
 
     status = PoRegisterPowerSettingCallback(
@@ -631,6 +631,10 @@ OnReleaseHardware(
 
 --*/
 {
+    /*T2STOP*/
+    if (gPollTimer != NULL) { WdfTimerStop(gPollTimer, TRUE); gPollTimer = NULL; }
+    if (gPollWork != NULL) { WdfWorkItemFlush(gPollWork); gPollWork = NULL; }
+
     NTSTATUS status;
     PDEVICE_EXTENSION devContext;
 
