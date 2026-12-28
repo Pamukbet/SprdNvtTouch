@@ -40,29 +40,28 @@ jobs:
           if (-not $pick) { "WDK_VER=NONE" | Out-File $env:GITHUB_ENV -Append; exit 0 }
           "WDK_VER=$pick" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Build ARM64
-        id: build
-        continue-on-error: true
+      - name: Derle, imzala, paketle
         shell: pwsh
-        run: |
-          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
-          if (!$msbuild) { $msbuild = "msbuild" }
-          & $msbuild contrib\nt36xxx.vcxproj /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=$env:WDK_VER /p:SpectreMitigation=false /m /v:normal "/flp1:logfile=errors.log;errorsonly;verbosity=quiet" "/flp2:logfile=build.log;verbosity=normal" | Out-Null
-          Write-Host "EXIT=$LASTEXITCODE"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: ./ci/build.ps1
 
-      - name: Loglari repoya yaz
+      - name: Paketi yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: nvt-msvc
+          path: out/
+
+      - name: Logu repoya yaz
         if: always()
         shell: pwsh
         run: |
-          $lines = @("BUILD_OUTCOME=${{ steps.build.outcome }}", "WDK_VER=$env:WDK_VER", "=== ERRORS ===")
-          if (Test-Path errors.log) { $lines += (Get-Content errors.log | Select-Object -Unique | Select-Object -First 120) } else { $lines += "(errors.log yok)" }
-          $lines += "=== BUILD TAIL ==="
-          if (Test-Path build.log) { $lines += (Get-Content build.log -Tail 60) } else { $lines += "(build.log yok)" }
-          $lines | Out-File -FilePath ci-errors.log -Encoding utf8
+          $l = @("OUTCOME=${{ job.status }}")
+          if (Test-Path build.log) {
+            $l += Get-Content build.log | Select-String -Pattern ': (fatal )?error' | Select-Object -First 80 | ForEach-Object { $_.Line }
+          }
+          $l | Set-Content -Encoding utf8 ci-errors.log
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git pull --rebase origin master
           git add -f ci-errors.log
           git commit -m "ci: build log [skip ci]"
+          git pull --rebase origin master
           git push origin master

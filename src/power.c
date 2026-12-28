@@ -19,13 +19,13 @@
 
 --*/
 
-#include <Cross Platform Shim\compat.h>
+#include <Cross Platform Shim/compat.h>
 #include <controller.h>
 #include <spb.h>
-#include <nt36xxx\ntinternal.h>
-#include <nt36xxx\ntfwupdate.h>
+#include <nt36xxx/ntinternal.h>
+#include <nt36xxx/ntfwupdate.h>
 #include <internal.h>
-#include <touch_power\touch_power.h>
+#include <touch_power/touch_power.h>
 #include <power.tmh>
 
 NTSTATUS

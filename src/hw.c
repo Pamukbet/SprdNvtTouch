@@ -1,6 +1,6 @@
 #include <ntddk.h>
 #include <spb.h>
-#include <hw.h>
+#include "hw.h"
 #include "hw/nt36523b_fw.h"
 #include "hw/nt36xxx_fw_update_uefi.h"
 
@@ -27,6 +27,8 @@ VOID HwGpioOut(SPB_CONTEXT* C, UINT32 Line, BOOLEAN Value) {
     GpioBit(C, Line, GPIO_DATA, Value);
 }
 
+static VOID DbgSet(LPCWSTR name, ULONG val){ UNREFERENCED_PARAMETER(name); UNREFERENCED_PARAMETER(val); }
+
 VOID HwTouchReset(SPB_CONTEXT* C) {
     HwGpioOut(C, NVT_RST_GPIO_LINE, TRUE);   KeStallExecutionProcessor(10000);
     HwGpioOut(C, NVT_RST_GPIO_LINE, FALSE);  KeStallExecutionProcessor(10000);
@@ -38,6 +40,10 @@ BOOLEAN HwChipIdOk(SPB_CONTEXT* C) {
     if (!NT_SUCCESS(NvtSpiRead(C, 0x3F004, b, 8))) return FALSE;
     DbgPrintEx(0, 0, "[Nvt] chip id: %02x %02x %02x %02x %02x %02x %02x %02x\n",
                b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7]);
+    {
+        ULONG v5=b[5], v6=b[6], ok=(b[5]==0x65 && b[6]==0x03);
+        DbgSet(L"DbgChip5", v5); DbgSet(L"DbgChip6", v6); DbgSet(L"DbgChipOk", ok);
+    }
     return (b[5] == 0x65 && b[6] == 0x03);
 }
 
@@ -210,6 +216,7 @@ BOOLEAN HwDownloadFirmware(SPB_CONTEXT* C) {
         DbgPrintEx(0, 0, "[Nvt] fw: reset state FAIL\n");
         return FALSE;
     }
+    DbgSet(L"DbgFwOk", 1);
     DbgPrintEx(0, 0, "[Nvt] fw: OK\n");
     return TRUE;
 }

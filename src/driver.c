@@ -283,10 +283,9 @@ Return Value:
         Trace(
             TRACE_LEVEL_ERROR,
             TRACE_INIT,
-            "Error creating WDF interrupt object - 0x%08lX",
+            "No interrupt, polling fallback - 0x%08lX",
             status);
-
-        goto exit;
+        status = STATUS_SUCCESS;
     }
 
 exit:

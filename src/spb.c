@@ -33,8 +33,34 @@ static inline void SpiW8(SPB_CONTEXT* C, UINT32 off, UINT8 v) {
     WRITE_REGISTER_UCHAR((PUCHAR)((PUCHAR)C->SpiBase + off), v);
 }
 
+
+static VOID HwStorageInit(SPB_CONTEXT* C) {
+    PVOID adi  = MmMapIoSpace((PHYSICAL_ADDRESS){.QuadPart=0x32100000},0x1000,MmNonCached);
+    PVOID adis = MmMapIoSpace((PHYSICAL_ADDRESS){.QuadPart=0x32120000},0x1000,MmNonCached);
+    PVOID aon  = MmMapIoSpace((PHYSICAL_ADDRESS){.QuadPart=0x327D0000},0x1000,MmNonCached);
+    if (adi && adis) {
+        WRITE_REGISTER_USHORT((PUSHORT)((PUCHAR)adis+0x1BD0),0x6E7F);
+        WRITE_REGISTER_USHORT((PUSHORT)((PUCHAR)adis+0x19B0),0x00B4);
+        WRITE_REGISTER_USHORT((PUSHORT)((PUCHAR)adis+0x19BC),0x00B4);
+        WRITE_REGISTER_USHORT((PUSHORT)((PUCHAR)adis+0x19AC), READ_REGISTER_USHORT((PUSHORT)((PUCHAR)adis+0x19AC)) & ~1);
+        WRITE_REGISTER_USHORT((PUSHORT)((PUCHAR)adis+0x19B8), READ_REGISTER_USHORT((PUSHORT)((PUCHAR)adis+0x19B8)) & ~1);
+    }
+    if (C->ApbEbSet) {
+        WRITE_REGISTER_ULONG((PULONG)C->ApbEbSet, 0x06400000U);
+    }
+    if (aon) {
+        UINT32 v = READ_REGISTER_ULONG((PULONG)((PUCHAR)aon+0x13C));
+        WRITE_REGISTER_ULONG((PULONG)((PUCHAR)aon+0x13C), v | 0x300);
+    }
+    KeStallExecutionProcessor(20000);
+    if (adi) MmUnmapIoSpace(adi,0x1000);
+    if (adis) MmUnmapIoSpace(adis,0x1000);
+    if (aon) MmUnmapIoSpace(aon,0x1000);
+}
+
 NTSTATUS NvtSpiInit(SPB_CONTEXT* C) {
-    UINT32 v, div;
+
+     UINT32 v, div;
     WRITE_REGISTER_ULONG((PULONG)C->ApbEbSet, BIT7);  /* SET alias: sadece BIT7 yaz */
     KeStallExecutionProcessor(100);
     
@@ -63,7 +89,7 @@ static BOOLEAN SpiWait(SPB_CONTEXT* C, UINT32 Reg, UINT32 Mask, BOOLEAN WantSet)
 }
 
 NTSTATUS NvtSpiWriteRaw(SPB_CONTEXT* C, const UINT8* Tx, UINT8* Rx, UINTN Len) {
-    UINT32 v;
+UINT32 v;
     UINTN done, n;
     if (Len == 0 || Len > SPI_XFER_MAX) return STATUS_INVALID_PARAMETER;
     
@@ -90,13 +116,14 @@ NTSTATUS NvtSpiWriteRaw(SPB_CONTEXT* C, const UINT8* Tx, UINT8* Rx, UINTN Len) {
 }
 
 NTSTATUS NvtSpiSetPage(SPB_CONTEXT* C, UINT32 Addr23) {
+
     UINT8 tx[3] = { 0xFF, (UINT8)((Addr23 >> 15) & 0xFF), (UINT8)((Addr23 >> 7) & 0xFF) };
     UINT8 rx[3];
     return NvtSpiWriteRaw(C, tx, rx, 3);
 }
 
 NTSTATUS NvtSpiRead(SPB_CONTEXT* C, UINT32 Addr23, UINT8* Buf, UINTN Len) {
-    UINT8 tx[SPI_XFER_MAX] = {0}, rx[SPI_XFER_MAX];
+UINT8 tx[SPI_XFER_MAX] = {0}, rx[SPI_XFER_MAX];
     if (Len == 0 || Len + 1 > SPI_XFER_MAX) return STATUS_INVALID_PARAMETER;
     NTSTATUS st = NvtSpiSetPage(C, Addr23);
     if (!NT_SUCCESS(st)) return st;
@@ -108,7 +135,7 @@ NTSTATUS NvtSpiRead(SPB_CONTEXT* C, UINT32 Addr23, UINT8* Buf, UINTN Len) {
 }
 
 NTSTATUS NvtSpiWrite(SPB_CONTEXT* C, UINT32 Addr23, const UINT8* Data, UINTN Len) {
-    UINT8 tx[SPI_XFER_MAX], rx[SPI_XFER_MAX];
+UINT8 tx[SPI_XFER_MAX], rx[SPI_XFER_MAX];
     if (Len == 0 || Len + 1 > SPI_XFER_MAX) return STATUS_INVALID_PARAMETER;
     NTSTATUS st = NvtSpiSetPage(C, Addr23);
     if (!NT_SUCCESS(st)) return st;
@@ -120,14 +147,12 @@ NTSTATUS NvtSpiWrite(SPB_CONTEXT* C, UINT32 Addr23, const UINT8* Data, UINTN Len
 // ==== Uyumluluk: map220v'nin cagirdigi fonksiyonlar ====
 NTSTATUS SpbTargetInitialize(WDFDEVICE FxDevice, SPB_CONTEXT* C) {
     WDF_OBJECT_ATTRIBUTES oa;
-    C->SpiBase  = MmMapIoSpace((PHYSICAL_ADDRESS){ .QuadPart = 0x70A00000 }, 0x1000, MmNonCached);
-    C->ApbEbSet = MmMapIoSpace((PHYSICAL_ADDRESS){ .QuadPart = 0x71001000 }, 0x1000, MmNonCached);
-    C->GpioBase = MmMapIoSpace((PHYSICAL_ADDRESS){ .QuadPart = 0x32070000 }, 0x1000, MmNonCached);
-    if (!C->SpiBase || !C->ApbEbSet || !C->GpioBase) return STATUS_INSUFFICIENT_RESOURCES;
+    C->SpiBase=MmMapIoSpace((PHYSICAL_ADDRESS){.QuadPart=0x70A00000},0x1000,MmNonCached);C->ApbEbSet=MmMapIoSpace((PHYSICAL_ADDRESS){.QuadPart=0x71001000},0x1000,MmNonCached);C->GpioBase=MmMapIoSpace((PHYSICAL_ADDRESS){.QuadPart=0x32070000},0x1000,MmNonCached);if(!C->SpiBase||!C->ApbEbSet||!C->GpioBase)return STATUS_INSUFFICIENT_RESOURCES;
     WDF_OBJECT_ATTRIBUTES_INIT(&oa);
     oa.ParentObject = FxDevice;
     NTSTATUS st = WdfWaitLockCreate(&oa, &C->SpbLock);
     if (!NT_SUCCESS(st)) return st;
+    /* HwStorageInit(C); touch icin kaldirildi */
     return NvtSpiInit(C);
 }
 

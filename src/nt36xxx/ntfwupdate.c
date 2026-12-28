@@ -1,4 +1,4 @@
-#include <nt36xxx\ntfwupdate.h>
+#include <nt36xxx/ntfwupdate.h>
 #include <ntfwupdate.tmh>
 
 //Firmware update functions copied from linux driver

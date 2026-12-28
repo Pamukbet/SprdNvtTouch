@@ -19,9 +19,9 @@
 
 --*/
 
-#include <Cross Platform Shim\compat.h>
+#include <Cross Platform Shim/compat.h>
 #include <spb.h>
-#include <nt36xxx\ntinternal.h>
+#include <nt36xxx/ntinternal.h>
 #include <init.tmh>
 
 NTSTATUS

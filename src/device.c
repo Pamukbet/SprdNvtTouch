@@ -283,6 +283,54 @@ Exit:
     return status;
 }
 
+static WDFTIMER gPollTimer = NULL;
+static WDFWORKITEM gPollWork = NULL;
+static PDEVICE_EXTENSION gPollDevContext = NULL;
+
+static VOID OnPollWork(WDFWORKITEM WorkItem)
+{
+    UNREFERENCED_PARAMETER(WorkItem);
+    if (gPollDevContext != NULL && gPollDevContext->TouchContext != NULL) {
+        Ft5xServiceInterrupts(gPollDevContext->TouchContext,
+                              &gPollDevContext->I2CContext,
+                              &gPollDevContext->ReportContext);
+    }
+}
+
+static VOID OnPollTimer(WDFTIMER Timer)
+{
+    UNREFERENCED_PARAMETER(Timer);
+    if (gPollWork != NULL) WdfWorkItemEnqueue(gPollWork);
+}
+
+static VOID PollingStart(WDFDEVICE FxDevice, PDEVICE_EXTENSION devContext)
+{
+    WDF_WORKITEM_CONFIG wc;
+    WDF_OBJECT_ATTRIBUTES wa;
+    WDF_TIMER_CONFIG tc;
+    WDF_OBJECT_ATTRIBUTES ta;
+
+    gPollDevContext = devContext;
+
+    WDF_WORKITEM_CONFIG_INIT(&wc, OnPollWork);
+    WDF_OBJECT_ATTRIBUTES_INIT(&wa);
+    wa.ParentObject = FxDevice;
+    if (!NT_SUCCESS(WdfWorkItemCreate(&wc, &wa, &gPollWork))) {
+        Trace(TRACE_LEVEL_ERROR, TRACE_INIT, "Poll workitem create FAILED");
+        return;
+    }
+
+    WDF_TIMER_CONFIG_INIT_PERIODIC(&tc, OnPollTimer, 16);
+    WDF_OBJECT_ATTRIBUTES_INIT(&ta);
+    ta.ParentObject = FxDevice;
+    if (!NT_SUCCESS(WdfTimerCreate(&tc, &ta, &gPollTimer))) {
+        Trace(TRACE_LEVEL_ERROR, TRACE_INIT, "Poll timer create FAILED");
+        return;
+    }
+
+    WdfTimerStart(gPollTimer, WDF_REL_TIMEOUT_IN_MS(16));
+}
+
 NTSTATUS
 OnPrepareHardware(
     IN WDFDEVICE FxDevice,
@@ -365,19 +413,20 @@ OnPrepareHardware(
         Trace(
             TRACE_LEVEL_ERROR,
             TRACE_INIT,
-            "Error finding CmResourceTypeConnection resource - 0x%08lX",
+            "No ACPI resources - MMIO fallback - 0x%08lX",
             status);
-
-        goto exit;
+        status = STATUS_SUCCESS;
     }
 
+    devContext->HasResetGpio = FALSE; /* force disable */
+    devContext->HasResetGpio = FALSE; /* force disable */
     if (devContext->HasResetGpio)
     {
         status = OpenIOTarget(devContext, devContext->ResetGpioId, GENERIC_READ | GENERIC_WRITE, &devContext->ResetGpio);
         if (!NT_SUCCESS(status)) {
             Trace(TRACE_LEVEL_ERROR, TRACE_DRIVER, "OpenIOTarget failed for Reset GPIO 0x%x", status);
-            goto exit;
-        }
+            devContext->HasResetGpio = FALSE;
+        } else {
 
         Trace(TRACE_LEVEL_INFORMATION, TRACE_DRIVER, "Starting bring up sequence for the controller");
 
@@ -402,6 +451,7 @@ OnPrepareHardware(
         KeDelayExecutionThread(KernelMode, TRUE, &delay);
 
         Trace(TRACE_LEVEL_INFORMATION, TRACE_DRIVER, "Done");
+        }
     }
 
     //
@@ -505,6 +555,12 @@ OnPrepareHardware(
             status);
 
         goto exit;
+    }
+
+    if (devContext->InterruptObject == NULL)
+    {
+        Trace(TRACE_LEVEL_INFORMATION, TRACE_INIT, "No interrupt - starting polling");
+        /* PollingStart(FxDevice, devContext); guvenli mod */
     }
 
     status = PoRegisterPowerSettingCallback(

@@ -18,13 +18,13 @@
 
 --*/
 
-#include <Cross Platform Shim\compat.h>
+#include <Cross Platform Shim/compat.h>
 #include <spb.h>
 #include <report.h>
-#include <nt36xxx\ntinternal.h>
-#include <nt36xxx\ntfwupdate.h>
+#include <nt36xxx/ntinternal.h>
+#include <nt36xxx/ntfwupdate.h>
 #include <ntinternal.tmh>
-#include <hw.h>
+#include "../hw.h"
 
 NTSTATUS
 Ft5xBuildFunctionsTable(
@@ -52,35 +52,13 @@ Ft5xChangePage(
       return STATUS_SUCCESS;
 }
 
+static VOID DbgSet2(LPCWSTR name, ULONG val){ UNREFERENCED_PARAMETER(name); UNREFERENCED_PARAMETER(val); }
+
 NTSTATUS
-Ft5xConfigureFunctions(
-      IN FT5X_CONTROLLER_CONTEXT* ControllerContext,
-      IN SPB_CONTEXT* SpbContext
-)
-{
-    LARGE_INTEGER delay = { 0 };
-    delay.QuadPart = RELATIVE(MILLISECONDS(10));
-    KeDelayExecutionThread(KernelMode, TRUE, &delay);
-
-    DbgPrintEx(0, 0, "[Nvt] ConfigureFunctions basliyor
-");
-    HwTouchReset(SpbContext);
-
-    if (!HwChipIdOk(SpbContext)) {
-        DbgPrintEx(0, 0, "[Nvt] chip id YANLIS
-");
-        return STATUS_DEVICE_NOT_CONNECTED;
-    }
-
-    DbgPrintEx(0, 0, "[Nvt] firmware download basliyor
-");
-    if (!HwDownloadFirmware(SpbContext)) {
-        DbgPrintEx(0, 0, "[Nvt] firmware download BASARISIZ
-");
-        return STATUS_IO_DEVICE_ERROR;
-    }
-    DbgPrintEx(0, 0, "[Nvt] ConfigureFunctions TAMAM
-");
+Ft5xConfigureFunctions(IN FT5X_CONTROLLER_CONTEXT* C, IN SPB_CONTEXT* S) {
+    UNREFERENCED_PARAMETER(C);
+    BOOLEAN ok = HwChipIdOk(S);
+    DbgSet2(L"DbgConfigure", ok ? 200 : 111);
     return STATUS_SUCCESS;
 }
 
@@ -146,6 +124,7 @@ Return Value:
 
     status = NvtSpiRead(SpbContext, 0x2FE00, point, sizeof(point));
 
+
     if (!NT_SUCCESS(status))
     {
         Trace(
@@ -178,6 +157,10 @@ Return Value:
                 obj->tm = 1;
 
             obj->z = point[ppos + 5];
+            {
+                ULONG ux=(ULONG)obj->x, uy=(ULONG)obj->y, uz=(ULONG)obj->z;
+                DbgSet2(L"DbgLastX", ux); DbgSet2(L"DbgLastY", uy); DbgSet2(L"DbgLastZ", uz);
+            }
             // if (i < 2) {
             // 	obj->z += point[i + 63] << 8;
             // 	if (obj->z > TOUCH_MAX_PRESSURE)

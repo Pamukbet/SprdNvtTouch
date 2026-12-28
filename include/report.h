@@ -21,7 +21,7 @@
 
 #pragma once
 
-#include <Cross Platform Shim\compat.h>
+#include <Cross Platform Shim/compat.h>
 #include <controller.h>
 #include <resolutions.h>
 #include <hid.h>

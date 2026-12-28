@@ -1,8 +1,8 @@
 #include <controller.h>
 #include <spb.h>
 #include <internal.h>
-#include <touch_power\public.h>
-#include <touch_power\touch_power.h>
+#include <touch_power/public.h>
+#include <touch_power/touch_power.h>
 #include <touch_power.tmh>
 
 #ifdef ALLOC_PRAGMA
