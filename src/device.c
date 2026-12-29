@@ -320,7 +320,7 @@ static VOID PollingStart(WDFDEVICE FxDevice, PDEVICE_EXTENSION devContext)
         return;
     }
 
-    WDF_TIMER_CONFIG_INIT_PERIODIC(&tc, OnPollTimer, 16);
+    WDF_TIMER_CONFIG_INIT_PERIODIC(&tc, OnPollTimer, 16); tc.AutomaticSerialization = FALSE; /*T4B*/
     WDF_OBJECT_ATTRIBUTES_INIT(&ta);
     ta.ParentObject = FxDevice;
     if (!NT_SUCCESS(WdfTimerCreate(&tc, &ta, &gPollTimer))) {
@@ -328,7 +328,7 @@ static VOID PollingStart(WDFDEVICE FxDevice, PDEVICE_EXTENSION devContext)
         return;
     }
 
-    WdfTimerStart(gPollTimer, WDF_REL_TIMEOUT_IN_MS(16));
+    WdfTimerStart(gPollTimer, WDF_REL_TIMEOUT_IN_MS(16)); { extern VOID NvtDiag(PCWSTR, ULONG); NvtDiag(L"DbgTimer", 1); } /*T4C*/
 }
 
 NTSTATUS
@@ -557,7 +557,7 @@ OnPrepareHardware(
         goto exit;
     }
 
-    if (devContext->InterruptObject == NULL)
+    if (TRUE) /*T4A*/
     {
         Trace(TRACE_LEVEL_INFORMATION, TRACE_INIT, "No interrupt - starting polling");
         PollingStart(FxDevice, devContext); /*T2POLL*/

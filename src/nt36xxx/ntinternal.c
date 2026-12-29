@@ -166,8 +166,9 @@ Return Value:
         goto exit;
     }
 
+    if (point[1] != 0x77 && point[1] != 0xFF) { /*T4E*/ ULONG t0 = 0, t1 = 0; RtlCopyMemory(&t0, point, 4); RtlCopyMemory(&t1, point + 4, 4); DbgSet2(L"DbgT0", t0); DbgSet2(L"DbgT1", t1); }
     for (i = 0; i < TOUCH_MAX_FINGER_NUM; i++) {
-        ppos = 6 * i;
+        ppos = 6 * i + 1; /*T4D*/
         input_id = point[ppos + 0] >> 3;
         if ((input_id == 0) || (input_id > TOUCH_MAX_FINGER_NUM))
             continue;
