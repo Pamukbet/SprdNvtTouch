@@ -11,3 +11,5 @@ VOID HwTouchReset(SPB_CONTEXT* C);
 BOOLEAN HwChipIdOk(SPB_CONTEXT* C);
 BOOLEAN HwDownloadFirmware(SPB_CONTEXT* C);
 BOOLEAN HwCheckResetState(SPB_CONTEXT* C, UINT8 CheckState);
+
+VOID NvtDiag(PCWSTR Name, ULONG Val); /*T3H*/

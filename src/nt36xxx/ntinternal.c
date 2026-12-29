@@ -52,14 +52,28 @@ Ft5xChangePage(
       return STATUS_SUCCESS;
 }
 
-static VOID DbgSet2(LPCWSTR name, ULONG val){ UNREFERENCED_PARAMETER(name); UNREFERENCED_PARAMETER(val); }
+static VOID DbgSet2(LPCWSTR name, ULONG val){ /*T3S*/ extern VOID NvtDiag(PCWSTR, ULONG); NvtDiag(name, val); }
 
 NTSTATUS
 Ft5xConfigureFunctions(IN FT5X_CONTROLLER_CONTEXT* C, IN SPB_CONTEXT* S) {
     UNREFERENCED_PARAMETER(C);
+    NvtDiag(L"DbgBuild", 3); /*T3*/
     HwTouchReset(S); /*T2FW*/
+    {
+        UINT8 id[8] = {0};
+        NTSTATUS st = NvtSpiRead(S, 0x3F004, id, 8);
+        NvtDiag(L"DbgSpiSt", (ULONG)st);
+        NvtDiag(L"DbgId", ((ULONG)id[4] << 16) | ((ULONG)id[5] << 8) | id[6]);
+        NvtDiag(L"DbgCtl0", READ_REGISTER_ULONG((PULONG)((PUCHAR)S->SpiBase + 0x08)));
+        NvtDiag(L"DbgRaw", READ_REGISTER_ULONG((PULONG)((PUCHAR)S->SpiBase + 0x28)));
+    }
     BOOLEAN ok = HwChipIdOk(S);
-    if (ok) { (VOID)HwDownloadFirmware(S); }
+    if (ok) { NvtDiag(L"DbgFwRet", HwDownloadFirmware(S) ? 1 : 0); }
+    {
+        UINT8 sb[2] = {0};
+        (VOID)NvtSpiRead(S, 0x2FE60, sb, 2);
+        NvtDiag(L"DbgState", ((ULONG)sb[0] << 8) | sb[1]);
+    }
     DbgSet2(L"DbgConfigure", ok ? 200 : 111);
     return STATUS_SUCCESS;
 }
@@ -125,6 +139,20 @@ Return Value:
     unsigned short max_x = 1600, max_y = 2560;
 
     status = NvtSpiRead(SpbContext, 0x2FE00, point, sizeof(point));
+    { /*T3P*/
+        static ULONG polls = 0;
+        if ((polls++ % 32) == 0) {
+            ULONG ev0 = 0, ev1 = 0;
+            if (NT_SUCCESS(status)) {
+                RtlCopyMemory(&ev0, point, 4);
+                RtlCopyMemory(&ev1, point + 4, 4);
+            }
+            DbgSet2(L"DbgPolls", polls);
+            DbgSet2(L"DbgPollSt", (ULONG)status);
+            DbgSet2(L"DbgEv0", ev0);
+            DbgSet2(L"DbgEv1", ev1);
+        }
+    }
 
 
     if (!NT_SUCCESS(status))

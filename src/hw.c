@@ -29,6 +29,8 @@ VOID HwGpioOut(SPB_CONTEXT* C, UINT32 Line, BOOLEAN Value) {
 
 static VOID DbgSet(LPCWSTR name, ULONG val){ /*T2REG*/ RtlWriteRegistryValue(RTL_REGISTRY_SERVICES, L"nt36xxx", name, REG_DWORD, &val, sizeof(val)); }
 
+VOID NvtDiag(PCWSTR Name, ULONG Val) { DbgSet(Name, Val); } /*T3D*/
+
 VOID HwTouchReset(SPB_CONTEXT* C) {
     HwGpioOut(C, NVT_RST_GPIO_LINE, TRUE);   KeStallExecutionProcessor(10000);
     HwGpioOut(C, NVT_RST_GPIO_LINE, FALSE);  KeStallExecutionProcessor(10000);
